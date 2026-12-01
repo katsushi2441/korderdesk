@@ -5,8 +5,8 @@ use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Support\Facades\Route;
 
-// 入口は管理画面
-Route::get('/', fn () => redirect('/admin'));
+// 入口は管理画面（公開デモのときだけ説明ページ）
+Route::get('/', fn () => config('korderdesk.demo') ? view('demo-landing') : redirect('/admin'));
 
 // MCP の入口（合言葉で守る。フォームではないので CSRF の確かめは外す）
 Route::post('/mcp', McpController::class)->withoutMiddleware([PreventRequestForgery::class, ValidateCsrfToken::class]);

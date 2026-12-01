@@ -15,4 +15,6 @@ return [
     'demo' => (bool) env('KORDERDESK_DEMO', false),
     'demo_email' => (string) env('KORDERDESK_DEMO_EMAIL', 'demo@example.com'),
     'demo_password' => (string) env('KORDERDESK_DEMO_PASSWORD', ''),
+    // デモの説明ページから販売ページ（Kurage App Store）へのリンク
+    'store_url' => (string) env('KORDERDESK_STORE_URL', 'https://kappstore.exbridge.jp/'),
 ];
