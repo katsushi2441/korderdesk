@@ -14,6 +14,8 @@ class ViewCase extends ViewRecord
 
     protected function getHeaderActions(): array
     {
-        return [CaseResource::moveAction(), CaseResource::noteAction(), EditAction::make()];
+        // 段階を変える・記録を足すのあとは開き直す（下の「記録」の表に、足した行がすぐ出るように）
+        $reload = fn () => $this->redirect(CaseResource::getUrl('view', ['record' => $this->record]), navigate: false);
+        return [CaseResource::moveAction()->after($reload), CaseResource::noteAction()->after($reload), EditAction::make()];
     }
 }
