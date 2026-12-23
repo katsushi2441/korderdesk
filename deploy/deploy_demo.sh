@@ -1,23 +1,26 @@
 #!/usr/bin/env bash
 # Kurage Order Desk の公開デモを proto.exbridge.jp/korderdesk/ に置く（2026-12-01）。
-#   本体: ~/korderdesk_demo_app（公開フォルダの外。本番の ~/korderdesk_app とは別）
-#   入口: ~/www/korderdesk/（public/ の中身＋ demo/img → demo-img/）
+#   本体: KORDERDESK_DEMO_APP_DIR（公開フォルダの外。本番とは別）
+#   入口: KORDERDESK_DEMO_PUBLIC_DIR（public/ の中身＋ demo/img → demo-img/）
+# 置き場所・PHP の場所・SSH の接続先は KORDERDESK_ENV_FILE のファイル（既定は ~/.korderdesk-ssh.env）に書く。
 # データは架空の会社「くらげ商事」。毎時 kdeck のゴール korderdesk-demo-reset が `korderdesk:demo-seed --fresh` で元に戻す。
 # デモのログイン（公開する）は aixec/.env の KORDERDESK_DEMO_EMAIL・KORDERDESK_DEMO_PASSWORD。
 set -euo pipefail
 cd "$(dirname "$0")/../app"
-set -a; . /path/to/work/aixec/.env; set +a
+set -a; . "${KORDERDESK_ENV_FILE:-$HOME/.korderdesk-ssh.env}"; set +a
+: "${KORDERDESK_DEMO_APP_DIR:?KORDERDESK_DEMO_APP_DIR が無い}" "${KORDERDESK_DEMO_PUBLIC_DIR:?KORDERDESK_DEMO_PUBLIC_DIR が無い}"
+UP=$(printf '../%.0s' $(seq $(echo "$KORDERDESK_DEMO_PUBLIC_DIR" | tr '/' '\n' | grep -c .)))
 : "${KORDERDESK_DEMO_PASSWORD:?aixec/.env に KORDERDESK_DEMO_PASSWORD が無い}"
 export SSHPASS="$HETEML_SSH_PASS"
 SSH="sshpass -e ssh -o StrictHostKeyChecking=no -p $HETEML_SSH_PORT"
 DEST="$HETEML_SSH_USER@$HETEML_SSH_HOST"
-PHP=/path/to/home/bin/php
+PHP=${KORDERDESK_PHP:-php}
 rsync -az --delete -e "$SSH" \
   --exclude '.env' --exclude 'storage/logs/*' --exclude 'storage/framework/sessions/*' --exclude 'storage/framework/cache/data/*' \
   --exclude 'storage/framework/views/*' --exclude 'database/*.sqlite' --exclude 'database/*.sqlite.new' --exclude 'node_modules' --exclude 'tests' --exclude '.git' \
-  ./ "$DEST:korderdesk_demo_app/"
+  ./ "$DEST:$KORDERDESK_DEMO_APP_DIR/"
 TMP=$(mktemp -d); cp -a public/. "$TMP/"
-sed -i "s#__DIR__.'/../#__DIR__.'/../../../korderdesk_demo_app/#g" "$TMP/index.php"
+sed -i "s#__DIR__.'/../#__DIR__.'/$UP$KORDERDESK_DEMO_APP_DIR/#g" "$TMP/index.php"
 # デモの説明ページ（/korderdesk/）は検索に載せる。管理画面（/korderdesk/admin…）だけ noindex
 python3 - "$TMP/.htaccess" <<'PY'
 import sys
@@ -28,11 +31,11 @@ assert '/korderdesk/(admin|livewire)#' in s
 open(p, 'w').write(s)
 PY
 mkdir -p "$TMP/demo-img"; cp -a ../demo/img/. "$TMP/demo-img/" 2>/dev/null || true
-rsync -az -e "$SSH" "$TMP/" "$DEST:www/korderdesk/"
+rsync -az -e "$SSH" "$TMP/" "$DEST:$KORDERDESK_DEMO_PUBLIC_DIR/"
 rm -rf "$TMP"
 $SSH "$DEST" bash -s <<REMOTE
 set -e
-cd ~/korderdesk_demo_app
+cd ~/$KORDERDESK_DEMO_APP_DIR
 mkdir -p storage/logs storage/framework/sessions storage/framework/cache/data storage/framework/views bootstrap/cache
 if [ ! -f .env ]; then
   cat > .env <<ENV
