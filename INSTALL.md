@@ -87,7 +87,7 @@ php artisan korderdesk:demo-seed
 
 MCP でできる操作は5つです（案件の一覧・案件の中身・案件を作る・記録を足す・段階を変える）。AI がメールを読んで、進行中の案件を探し、無ければ作り、記録を足して段階を進めます。AI がしたことは記録に「AI」と残り、「AIの操作記録」でも見られます。AI から案件を消すことはできません。
 
-- **SSH で（おすすめ）**: 手元のパソコンで `mcp/korderdesk_mcp_ssh.php` を MCP のサーバーとして登録します。SSH でサーバーに入り `php artisan korderdesk:mcp-call` を動かします。接続先は環境変数 `KORDERDESK_ENV_FILE`（HETEML_SSH_HOST・PORT・USER・PASS を書いたファイル）、`KORDERDESK_APP_DIR`、`KORDERDESK_PHP` で変えられます
+- **SSH で（おすすめ）**: 手元のパソコンで `mcp/korderdesk_mcp_ssh.php` を MCP のサーバーとして登録します。SSH でサーバーに入り `php artisan korderdesk:mcp-call` を動かします。接続先は環境変数 `KORDERDESK_ENV_FILE`（`SSH_HOST`・`SSH_PORT`・`SSH_USER`・`SSH_PASS` を書いたファイル。前の版の `HETEML_SSH_*` の名前もそのまま読めます）、`KORDERDESK_APP_DIR`、`KORDERDESK_PHP` で変えられます
   ```sh
   claude mcp add korderdesk -s user -- php /path/to/mcp/korderdesk_mcp_ssh.php
   ```

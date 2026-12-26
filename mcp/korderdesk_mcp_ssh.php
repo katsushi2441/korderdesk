@@ -9,7 +9,7 @@
  * 登録（Claude Code）:
  *   claude mcp add korderdesk -s user -- php /path/to/mcp/korderdesk_mcp_ssh.php
  *
- * SSH の接続先とパスワードは KORDERDESK_ENV_FILE のファイル（既定は ~/.korderdesk-ssh.env。HETEML_SSH_HOST・PORT・USER・PASS と KORDERDESK_APP_DIR・KORDERDESK_PHP）から読む。Claude Code の設定には書かない。
+ * SSH の接続先とパスワードは KORDERDESK_ENV_FILE のファイル（既定は ~/.korderdesk-ssh.env。SSH_HOST・SSH_PORT・SSH_USER・SSH_PASS（前の版の HETEML_SSH_* も可）と KORDERDESK_APP_DIR・KORDERDESK_PHP）から読む。Claude Code の設定には書かない。
  * 1回目の呼び出しで SSH の接続を作り、10分間は使い回す（ControlMaster）。2回目からは速い。
  *
  * プロトコル: MCP stdio（JSON-RPC 2.0・1行1メッセージ）。
@@ -25,8 +25,9 @@ $env = [];
 foreach (@file($envFile, FILE_IGNORE_NEW_LINES) ?: [] as $l) {
     if (preg_match('/^\s*([A-Z0-9_]+)\s*=\s*(.*)$/', $l, $m)) { $env[$m[1]] = trim($m[2], " \t\"'"); }
 }
-$host = $env['HETEML_SSH_HOST'] ?? ''; $port = $env['HETEML_SSH_PORT'] ?? '22';
-$user = $env['HETEML_SSH_USER'] ?? ''; $pass = $env['HETEML_SSH_PASS'] ?? '';
+// 名前は SSH_HOST・SSH_PORT・SSH_USER・SSH_PASS。前の版の HETEML_SSH_* の名前も、そのまま読める（2026-12-27）
+$host = $env['SSH_HOST'] ?? $env['HETEML_SSH_HOST'] ?? ''; $port = $env['SSH_PORT'] ?? $env['HETEML_SSH_PORT'] ?? '22';
+$user = $env['SSH_USER'] ?? $env['HETEML_SSH_USER'] ?? ''; $pass = $env['SSH_PASS'] ?? $env['HETEML_SSH_PASS'] ?? '';
 $app = getenv('KORDERDESK_APP_DIR') ?: ($env['KORDERDESK_APP_DIR'] ?? 'korderdesk_app');
 $php = getenv('KORDERDESK_PHP') ?: ($env['KORDERDESK_PHP'] ?? 'php');
 $client = getenv('KORDERDESK_MCP_CLIENT') ?: 'Claude Code（SSH）';
@@ -54,7 +55,7 @@ function call_remote(string $line): array
 }
 
 if ($host === '' || $user === '' || $pass === '') {
-    fwrite(STDERR, "KORDERDESK_ENV_FILE のファイルに HETEML_SSH_HOST・USER・PASS がありません\n");
+    fwrite(STDERR, "KORDERDESK_ENV_FILE のファイルに SSH_HOST・SSH_USER・SSH_PASS がありません\n");
 }
 while (($line = fgets(STDIN)) !== false) {
     $line = trim($line);
