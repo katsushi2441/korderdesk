@@ -5,6 +5,8 @@ namespace App\Mcp;
 use App\Models\CaseLine;
 use App\Models\OrderCase;
 use App\Models\Supplier;
+use DateTimeImmutable;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
@@ -31,15 +33,15 @@ class Tools
                 'kind' => ['type' => 'string', 'enum' => array_keys(OrderCase::KINDS), 'description' => 'quote=見積依頼・order=注文・supplier=仕入先への確認'],
                 'title' => $str('件名（「会社名｜品名の見積」など）'), 'stage' => $stage,
                 'customer_company' => $str('会社'), 'customer_name' => $str('お名前'), 'customer_email' => $str('メール'),
-                'supplier_code' => $str('仕入先の記号（ABC など）'), 'amount' => $int('合計（税込）。メールに書かれた金額だけ'),
-                'next_action' => $str('次にやること'), 'due_on' => $str('期日（YYYY-MM-DD）'),
+                'supplier_code' => $str('仕入先の記号（ABC など。先に画面の「仕入先」で登録したもの。登録の無い記号は受け取らない）'), 'amount' => $int('合計（税込）。メールに書かれた金額だけ'),
+                'next_action' => $str('次にやること'), 'due_on' => $str('期日（YYYY-MM-DD の形だけ。「来週」は受け取らない）'),
                 'lines' => ['type' => 'array', 'items' => ['type' => 'object', 'properties' => (object) ['code' => ['type' => 'string'], 'name' => ['type' => 'string'], 'qty' => ['type' => 'integer'], 'price' => ['type' => 'integer', 'description' => '売価（税抜・1つ）']]], 'description' => '明細'],
                 'summary' => $str('最初の記録（「見積依頼のメールが届いた」など）'), 'body' => $str('メールの本文など'), 'mail_ref' => $str('メールの手がかり（フォルダ・UID・Message-ID）')], ['kind', 'title', 'summary'])],
             ['name' => 'add_event', 'description' => '案件に記録を足す（届いたメール・送ったメール・メモなど）。段階は変わらない。', 'inputSchema' => $o([
                 'case_id' => $int('案件の id'), 'type' => $etype, 'summary' => $str('ひとこと'), 'body' => $str('本文'), 'mail_ref' => $str('メールの手がかり')], ['case_id', 'type', 'summary'])],
             ['name' => 'move_case', 'description' => '案件の段階を変える（記録が1行残る）。誰待ちかは段階で決まる。次にやること・期日・送り状番号も直せる。', 'inputSchema' => $o([
                 'case_id' => $int('案件の id'), 'stage' => $stage, 'summary' => $str('何をしたか'), 'next_action' => $str('次にやること'),
-                'due_on' => $str('期日（YYYY-MM-DD）'), 'tracking' => $str('送り状番号')], ['case_id', 'stage', 'summary'])],
+                'due_on' => $str('期日（YYYY-MM-DD の形だけ。「来週」は受け取らない）'), 'tracking' => $str('送り状番号')], ['case_id', 'stage', 'summary'])],
         ];
     }
 
@@ -51,7 +53,40 @@ class Tools
             'store_order_ref' => $c->store_order_ref, 'url' => rtrim(config('app.url'), '/').'/admin/cases/'.$c->id];
     }
 
+    /** 期日を確かめる。YYYY-MM-DD の形で、暦にある日だけを通す（無い日を別の日に直さない）。空は null */
+    private static function due(mixed $v): ?string
+    {
+        if ($v === null || $v === '') {
+            return null;
+        }
+        $d = is_string($v) ? DateTimeImmutable::createFromFormat('!Y-m-d', $v) : false;
+        if (! $d || $d->format('Y-m-d') !== $v) {
+            throw new RuntimeException('期日は YYYY-MM-DD の形で、暦にある日を入れてください（例: 2027-01-20）。何も変えていません: '.(is_scalar($v) ? $v : '（文字ではない値）'));
+        }
+        return $v;
+    }
+
+    /** 仕入先を記号で探す。無い記号は、空のまま進めずに知らせる */
+    private static function supplier(mixed $code): ?Supplier
+    {
+        if ($code === null || $code === '') {
+            return null;
+        }
+        $s = is_scalar($code) ? Supplier::where('code', (string) $code)->first() : null;
+        if (! $s) {
+            $known = Supplier::whereNotNull('code')->orderBy('code')->limit(50)->pluck('code')->implode('・');
+            throw new RuntimeException('その仕入先の記号は登録されていません。何も変えていません: '.(is_scalar($code) ? $code : '（文字ではない値）').($known !== '' ? '（登録済み: '.$known.'）' : '（登録済みの仕入先はありません。先に画面で登録してください）'));
+        }
+        return $s;
+    }
+
+    /** 1つの操作は、全部できたときだけ残す（途中で失敗したら、書きかけを残さない） */
     public static function call(string $name, array $a, string $client): array
+    {
+        return DB::transaction(fn () => self::run($name, $a, $client));
+    }
+
+    private static function run(string $name, array $a, string $client): array
     {
         $by = 'AI（'.$client.'）';
         switch ($name) {
@@ -76,17 +111,18 @@ class Tools
                 $c = OrderCase::with('lines', 'supplier')->findOrFail((int) $a['case_id']);
                 return [self::brief($c) + ['supplier' => $c->supplier?->only(['code', 'name', 'contact', 'email']), 'payment' => $c->payment, 'tracking' => $c->tracking, 'memo' => $c->memo,
                     'lines' => $c->lines->map->only(['code', 'name', 'qty', 'price', 'cost'])->all(),
-                    'events' => $c->events()->limit(50)->get(['at', 'type', 'summary', 'body', 'mail_ref', 'by'])->toArray()], '#'.$c->id];
+                    'events' => $c->events()->limit(50)->get(['at', 'type', 'summary', 'body', 'mail_ref', 'by'])
+                        ->map(fn ($e) => ['at' => $e->at?->toIso8601String()] + $e->only(['type', 'summary', 'body', 'mail_ref', 'by']))->all()], '#'.$c->id];
             case 'create_case':
                 $stage = $a['stage'] ?? 'inquiry';
                 if (! isset(OrderCase::STAGES[$stage])) {
                     throw new RuntimeException('その段階はありません: '.$stage);
                 }
-                $sup = ! empty($a['supplier_code']) ? Supplier::where('code', $a['supplier_code'])->first() : null;
+                $sup = self::supplier($a['supplier_code'] ?? null);
                 $c = OrderCase::create(['kind' => $a['kind'] ?? 'quote', 'title' => mb_substr((string) $a['title'], 0, 200), 'stage' => $stage,
                     'waiting_on' => OrderCase::STAGES[$stage][1], 'source' => 'mail', 'customer_company' => $a['customer_company'] ?? null,
                     'customer_name' => $a['customer_name'] ?? null, 'customer_email' => $a['customer_email'] ?? null, 'supplier_id' => $sup?->id,
-                    'amount' => isset($a['amount']) ? (int) $a['amount'] : null, 'next_action' => $a['next_action'] ?? null, 'due_on' => $a['due_on'] ?? null, 'last_event_at' => now()]);
+                    'amount' => isset($a['amount']) ? (int) $a['amount'] : null, 'next_action' => $a['next_action'] ?? null, 'due_on' => self::due($a['due_on'] ?? null), 'last_event_at' => now()]);
                 foreach ((array) ($a['lines'] ?? []) as $l) {
                     CaseLine::create(['case_id' => $c->id, 'code' => $l['code'] ?? null, 'name' => (string) ($l['name'] ?? $l['code'] ?? '品名なし'),
                         'qty' => (int) ($l['qty'] ?? 1), 'price' => isset($l['price']) ? (int) $l['price'] : null, 'supplier_id' => $sup?->id]);
@@ -102,7 +138,11 @@ class Tools
                 return [['case_id' => $c->id, 'event_id' => $e->id], '#'.$c->id.' '.$a['type']];
             case 'move_case':
                 $c = OrderCase::findOrFail((int) $a['case_id']);
-                $c->forceFill(array_filter(['next_action' => $a['next_action'] ?? null, 'due_on' => $a['due_on'] ?? null, 'tracking' => $a['tracking'] ?? null], fn ($v) => $v !== null))->save();
+                $set = array_filter(['next_action' => $a['next_action'] ?? null, 'tracking' => $a['tracking'] ?? null], fn ($v) => $v !== null);
+                if (($due = self::due($a['due_on'] ?? null)) !== null) {   // 空は「変えない」
+                    $set['due_on'] = $due;
+                }
+                $c->forceFill($set)->save();
                 $c->moveTo((string) $a['stage'], (string) $a['summary'], $by);
                 return [self::brief($c->fresh()), '#'.$c->id.' → '.$a['stage']];
         }
